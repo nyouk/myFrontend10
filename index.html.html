@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로그인</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px;
+    background: #edf3f0; color: #18312b; font: 16px system-ui, sans-serif; }
+  main { width: min(100%, 410px); padding: clamp(24px, 6vw, 40px); background: #fff;
+    border: 1px solid #d4e2dc; border-radius: 22px; box-shadow: 0 16px 40px #18312b12; }
+  h1 { margin: 0 0 8px; font-size: 2rem; }
+  .intro { margin: 0 0 24px; color: #52655d; }
+  label { display: block; margin: 16px 0 6px; font-weight: 650; }
+  input, button { width: 100%; border-radius: 10px; padding: 12px; font: inherit; }
+  input { border: 1px solid #a4b7ae; color: inherit; background: #fff; }
+  button { margin-top: 20px; border: 0; background: #205b48; color: white; font-weight: 700; cursor: pointer; }
+  button:disabled { opacity: .7; cursor: wait; }
+  :focus-visible { outline: 3px solid #2d8067; outline-offset: 3px; }
+  #result { min-height: 1.5em; margin: 12px 0; overflow-wrap: anywhere; }
+  [data-state="error"] { color: #a52626; }
+  [data-state="success"] { color: #205b48; font-weight: 700; }
+  #health { margin: 0; padding-top: 14px; border-top: 1px solid #d4e2dc; color: #52655d; font-size: .875rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>로그인</h1>
+  <p class="intro">아이디와 비밀번호를 입력해 주세요.</p>
+  <form id="login-form">
+    <label for="userid">아이디</label>
+    <input id="userid" name="userid" autocomplete="username" required>
+    <label for="password">비밀번호</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button type="submit" disabled>로그인</button>
+  </form>
+  <p id="result" role="status"></p>
+  <p id="health" role="status">서버 연결 확인 중…</p>
+</main>
+<script>
+  // Render에 배포된 FastAPI 서버 주소
+  const API_BASE_URL = "https://mybackend10-kpyq.onrender.com";
+  const form = document.querySelector("#login-form");
+  const button = form.querySelector("button");
+  const result = document.querySelector("#result");
+  const health = document.querySelector("#health");
+
+  async function checkHealth() {
+    try {
+      const response = await fetch(API_BASE_URL + "/health", {
+        signal: AbortSignal.timeout(60000)
+      });
+      const data = await response.json();
+      health.textContent = response.ok && data.status === "ok"
+        ? "서버 연결됨"
+        : "서버 상태를 확인할 수 없어요.";
+    } catch {
+      health.textContent = "서버 연결 실패. 실행 상태와 주소를 확인해 주세요.";
+    }
+  }
+
+  function showResult(message, state) {
+    result.textContent = message;
+    result.dataset.state = state;
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (button.disabled) return;
+
+    const { userid, password } = Object.fromEntries(new FormData(form));
+    button.disabled = true;
+    showResult("로그인 확인 중…", "pending");
+
+    try {
+      const response = await fetch(API_BASE_URL + "/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userid, password }),
+        signal: AbortSignal.timeout(60000)
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        showResult(typeof data?.detail === "string"
+          ? data.detail
+          : "로그인 요청에 실패했어요 (HTTP " + response.status + ").", "error");
+        return;
+      }
+      if (typeof data?.message !== "string") {
+        showResult("서버 응답 형식이 예상과 달라요.", "error");
+        return;
+      }
+      showResult(data.message, "success");
+      form.reset();
+    } catch (error) {
+      showResult(error.name === "TimeoutError"
+        ? "서버 응답이 늦어요. 잠시 후 다시 시도해 주세요."
+        : "서버에 연결할 수 없어요. 실행 상태와 주소를 확인해 주세요.", "error");
+    } finally {
+      button.disabled = false;
+      void checkHealth();
+    }
+  });
+
+  button.disabled = false;
+  void checkHealth();
+</script>
+</body>
+</html>
+
